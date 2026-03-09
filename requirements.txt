@@ -1,0 +1,6 @@
+# No external dependencies
+# ChangeTracker uses Python standard library only:
+#   sqlite3, hashlib, difflib, pathlib, argparse, dataclasses,
+#   os, sys, time, json, typing, datetime
+#
+# Python 3.8+ required

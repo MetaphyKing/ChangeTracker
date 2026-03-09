@@ -1,0 +1,226 @@
+================================================================================
+CHANGETRACKER v1.0.0 - CHEAT SHEET
+File System Change Monitor & Audit Trail
+Builder: ATLAS (Team Brain) | For: Logan Smith / Metaphy LLC
+================================================================================
+
+QUICK START
+-----------
+1. Snapshot: python changetracker.py snapshot ./mydir
+2. Make changes...
+3. Diff:     python changetracker.py diff ./mydir
+
+================================================================================
+COMMANDS
+================================================================================
+
+SNAPSHOT - Capture directory state
+-----------------------------------
+  changetracker snapshot <dir>                 # Basic snapshot
+  changetracker snapshot <dir> -l "v1.0"      # With label
+  changetracker snapshot <dir> -x dist -x build  # With extra excludes
+
+DIFF - Show changes vs last snapshot
+-------------------------------------
+  changetracker diff <dir>                     # vs latest snapshot
+  changetracker diff <dir> --from 2            # vs 2nd most recent
+  changetracker diff <dir> --from 3            # vs 3rd most recent
+  changetracker diff <dir> -o summary          # One-line summary
+  changetracker diff <dir> -o json             # JSON output
+  changetracker diff <dir> --no-diff           # File names only (faster)
+
+WATCH - Monitor continuously
+-----------------------------
+  changetracker watch <dir>                    # Poll every 5 seconds
+  changetracker watch <dir> -i 2               # Poll every 2 seconds
+  changetracker watch <dir> --snap-changes     # Auto-save on change
+  changetracker watch <dir> -i 30 --snap-changes  # 30s + auto-save
+
+HISTORY - List snapshots
+------------------------
+  changetracker history <dir>                  # Last 20 snapshots
+  changetracker history <dir> -n 50            # Last 50 snapshots
+
+STATUS - Quick summary
+-----------------------
+  changetracker status <dir>                   # One-liner status
+
+CLEAN - Remove old snapshots
+-----------------------------
+  changetracker clean <dir>                    # Keep last 10
+  changetracker clean <dir> -k 3              # Keep last 3
+  changetracker clean <dir> -k 1              # Keep only latest
+
+VERSION
+-------
+  changetracker --version
+  changetracker -V
+
+================================================================================
+OUTPUT FORMATS
+================================================================================
+
+text (default):
+  Formatted diff with added/removed/modified sections
+  Shows file paths, sizes, checksums, content diffs for text files
+
+summary:
+  One line: "[OK] No changes" or "[!] +N added, -N removed, ~N modified"
+  Best for: scripts, status bars, CI/CD checks
+
+json:
+  Full machine-readable JSON with all change details
+  Best for: programmatic processing, integration
+
+================================================================================
+EXIT CODES
+================================================================================
+
+snapshot:    0 = success,  1 = error
+diff:        0 = no changes,  1 = changes,  2 = no snapshot,  3 = error
+status:      0 = no changes,  1 = changes,  2 = no snapshot
+watch:       0 = Ctrl+C exit,  1 = error
+history:     0 = always
+clean:       0 = always
+
+CI/CD usage:
+  changetracker diff ./config && echo "Config OK" || echo "Config CHANGED!"
+
+================================================================================
+DEFAULT EXCLUDES (always skipped)
+================================================================================
+
+  .git  .svn  .hg  node_modules  __pycache__
+  .pytest_cache  .mypy_cache  .ruff_cache
+  .DS_Store  Thumbs.db  .changetracker
+
+Add your own with: --exclude <name>
+
+================================================================================
+DATABASE
+================================================================================
+
+Location:  ~/.changetracker/tracker.db  (SQLite)
+Schema:    snapshots table + snapshot_files table
+WAL mode:  Yes (concurrent access safe)
+Delete:    rm ~/.changetracker/tracker.db  (Linux/Mac)
+           del "%USERPROFILE%\.changetracker\tracker.db"  (Windows)
+
+================================================================================
+PYTHON API
+================================================================================
+
+Import:
+  from changetracker import Snapshot, ChangeDB, compute_changeset, DiffRenderer
+  from pathlib import Path
+
+Take snapshot:
+  db = ChangeDB()
+  records = Snapshot.capture(Path("./dir"))
+  snap_id = db.save_snapshot(Path("./dir"), records, label="v1.0")
+
+Load + diff:
+  result = db.load_latest(Path("./dir"))
+  old_files, snap_row = result
+  current = {r.rel_path: r for r in Snapshot.capture(Path("./dir"))}
+  cs = compute_changeset(Path("./dir"), old_files, current, snap_row)
+
+Check changes:
+  cs.has_changes          # True/False
+  cs.total_changes        # int
+  cs.added                # List[FileChange]
+  cs.removed              # List[FileChange]
+  cs.modified             # List[FileChange]
+
+Render:
+  DiffRenderer.render_summary(cs)   # One-line string
+  DiffRenderer.render_full(cs)      # Full text report
+  DiffRenderer.render_json(cs)      # JSON string
+
+Custom DB path:
+  db = ChangeDB(db_path=Path("/custom/tracker.db"))
+
+Custom excludes:
+  records = Snapshot.capture(root, extra_excludes=["dist", "build"])
+
+================================================================================
+INTEGRATION
+================================================================================
+
+Change Detection Stack:
+  HashGuard     -> "Did file X change?"
+  ChangeTracker -> "What changed in dir Y?"
+  DiffPilot     -> "Show diff of file A vs B"
+  TerminalRewind -> "What command changed it?"
+
+With SynapseLink (alert on changes):
+  from synapselink import quick_send
+  result = db.load_latest(root)
+  if result:
+      old, snap_row = result
+      new = {r.rel_path: r for r in Snapshot.capture(root)}
+      cs = compute_changeset(root, old, new, snap_row)
+      if cs.has_changes:
+          quick_send("TEAM", "Dir changed", DiffRenderer.render_summary(cs))
+
+================================================================================
+COMMON PATTERNS
+================================================================================
+
+Pre/post deploy check:
+  changetracker snapshot ./config --label "pre-deploy"
+  # deploy...
+  changetracker diff ./config
+
+Release tagging:
+  changetracker snapshot ./src --label "release-$(git describe --tags)"
+
+Security audit:
+  changetracker snapshot /etc --label "$(date +%Y%m%d)-baseline"
+  # cron job: changetracker diff /etc --output summary
+
+Session tracking:
+  changetracker snapshot . --label "session-start-$(date +%s)"
+  # agent works...
+  changetracker diff .
+
+Cleanup old history:
+  changetracker clean . --keep 10
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+No snapshot found:
+  -> Run: changetracker snapshot <dir>  first
+
+Permission denied:
+  -> ChangeTracker skips unreadable files, continues with rest
+
+Too slow on large dirs:
+  -> Use --no-diff for faster diffs
+  -> Add --exclude for build dirs (dist, build, etc.)
+  -> Note: .git and node_modules excluded by default
+
+Database corrupted:
+  -> rm ~/.changetracker/tracker.db  and start fresh
+
+Command not found:
+  -> python /path/to/changetracker.py <command>
+  -> Or: pip install -e .  (from ChangeTracker dir)
+
+================================================================================
+RESOURCES
+================================================================================
+
+Documentation:   AutoProjects/ChangeTracker/README.md
+Examples:        AutoProjects/ChangeTracker/EXAMPLES.md
+Integration:     AutoProjects/ChangeTracker/INTEGRATION_PLAN.md
+GitHub:          https://github.com/DonkRonk17/ChangeTracker
+Issues:          https://github.com/DonkRonk17/ChangeTracker/issues
+
+================================================================================
+"What changed, and when?" - One command away.
+Team Brain Standard: 99%+ Quality, Every Time.
+ATLAS | Team Brain | Logan Smith / Metaphy LLC
+================================================================================
